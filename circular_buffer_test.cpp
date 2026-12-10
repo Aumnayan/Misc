@@ -642,7 +642,7 @@ TEST_F( CircularBufferCopyTest, CopySameBackingStorage )
   ASSERT_TRUE( result.has_value() );
   EXPECT_EQ( *result, 42 );
 
-  EXPECT_FALSE( source.pop().has_value() );
+  EXPECT_FALSE( alias.pop().has_value() );
 }
 
 TEST_F( CircularBufferCopyTest, CopyInvalidSource )

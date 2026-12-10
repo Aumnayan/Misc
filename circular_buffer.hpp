@@ -90,13 +90,15 @@ public:
       return *this;
     }
 
-    if( state == r.state ) return *this;
+    if( state != r.state ) {
 
-    std::copy_n( r.state->data_, CAPACITY, state->data_ );
-    state->write_idx.store( r.state->write_idx.load( std::memory_order_relaxed ), std::memory_order_relaxed );
-    state->read_idx.store( r.state->read_idx.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+      std::copy_n( r.state->data_, CAPACITY, state->data_ );
+      state->write_idx.store( r.state->write_idx.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+      state->read_idx.store( r.state->read_idx.load( std::memory_order_relaxed ), std::memory_order_relaxed );
+    
+    }
+
     err.store( r.err.load( std::memory_order_relaxed ), std::memory_order_relaxed );
-
     cached_read_idx = state->read_idx.load( std::memory_order_relaxed );
     cached_write_idx = state->write_idx.load( std::memory_order_relaxed );
 
