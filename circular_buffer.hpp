@@ -20,7 +20,8 @@
 /// if it is also multi-process safe. 
 ///
 /// The producers and consumers may use the same wrapper, or seperate wrappers
-/// referencing the same shared_state. 
+/// referencing the same shared_state. Transferring a role between wrappers requires
+/// proper synchronization and refreshing the corresponding cache.
 ///
 /// There can be multiple producers, but there can only be a single consumer 
 /// (MPSC). 
@@ -35,6 +36,8 @@ private:
 public:
   ///
   /// \brief The nessisary running state in order to make a circular buffer work.
+  /// \note Aligning them in their own cache lines prevents false sharing between 
+  ///       the write/read index.
   ///
   struct shared_state {
     alignas( CACHE_LINE ) std::atomic< size_t > write_idx{ 0 };
