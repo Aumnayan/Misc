@@ -9,33 +9,33 @@
 
 #include "memory_abstraction.hpp"
 
-// IMPORTANT NOTE: This does not own the shared_state. If shared_state goes out
-// of scope before the derived buffer object, you will be using an invalid 
-// pointer.
-// CONCURRENCY CONTRACT:
-//
-// This circular buffer supports a single producer and a
-// single consumer per shared_state instance.
-//
-// The producer and consumer may use the same wrapper or
-// separate wrappers referencing the same shared_state.
-//
-// Each role must retain its associated wrapper while
-// operating on the shared_state. Switching between existing
-// wrappers for the same role may invalidate cached indices,
-// even when operations are not concurrent.
-//
-// Copy and move operations require exclusive access to
-// the affected shared_state instances.
+/// 
+/// \brief Thread/Multiprocess safe circular buffer.
+/// 
+/// \note This does not own the shared state. If shared state goes out of scope
+///       before the instantiated circular_buffer object, standard out-of-bounds
+///       shinanigans will take place.
+///
+/// The memory_abstraction used will determin whether this is only thread safe or
+/// if it is also multi-process safe. 
+///
+/// The producers and consumers may use the same wrapper, or seperate wrappers
+/// referencing the same shared_state. 
+///
+/// There can be multiple producers, but there can only be a single consumer 
+/// (MPSC). 
+/// /note: The above is the goal. It's currently SPSC.
+///
 template < size_t capacity, typename T > 
 class circular_buffer {
 private:
-  // 64 == std::hardware_destructive_interference_size. On host. We provide a solid
-  // number so it's compatible across processor boundries.
-  static constexpr size_t CACHE_LINE{ 64 }; 
-  static constexpr size_t CAPACITY{ capacity + 1 };
+  static constexpr size_t CACHE_LINE{ 64 }; ///< std::hardware_destructive_interference_size spelled out for multi-architecture support. 
+  static constexpr size_t CAPACITY{ capacity + 1 }; ///< We reserve 1 slot for full determination
 
 public:
+  ///
+  /// \brief The nessisary running state in order to make a circular buffer work.
+  ///
   struct shared_state {
     alignas( CACHE_LINE ) std::atomic< size_t > write_idx{ 0 };
     alignas( CACHE_LINE ) std::atomic< size_t > read_idx{ 0 };
@@ -69,6 +69,11 @@ public:
   // There is no way to get a valid state pointer in this path.
   circular_buffer( const circular_buffer< capacity, T > &r ) = delete;
 
+  ///
+  /// \brief Standard move operator
+  /// \todo review the ownership of the state variable. Does this make since when we don't own state?
+  /// \todo The copy operator uses this as an excuse to update the cached values. Should we do that here?
+  ///
   circular_buffer< capacity, T >& operator=( circular_buffer< capacity, T> &&r ) noexcept
   {
     if( this == &r ) return *this;
@@ -81,6 +86,10 @@ public:
     return *this;
   }
 
+  ///
+  /// \brief Deep copy.
+  /// \note The chached indecies will not be equivilant. The state of the buffer will be.
+  ///
   circular_buffer< capacity, T >& operator=( const circular_buffer< capacity, T> &r )
   {
     if( this == &r ) return *this;
@@ -107,6 +116,10 @@ public:
 
   ~circular_buffer() = default;
 
+  ///
+  /// \brief Pretty standard push functionality. 
+  /// \todo update this to allow for multiple producers.
+  ///
   circular_buffer< capacity, T >& push ( const T& data )
   {
     // Assume valid state. Clear codes and try again
@@ -135,6 +148,10 @@ public:
     return *this;
   }
 
+  ///
+  /// \brief Standard pop. 
+  /// \note This should be safe regardless of how many producers we have. 
+  ///
   std::optional< T > pop()
   {
     // Assume valid state. Clear codes and try again.
@@ -163,11 +180,19 @@ public:
 
   }
 
+  ///
+  /// Various states that can be set during operation. These are for user use,
+  /// the actual system is not checking against these values.
+  ///
   static constexpr uint32_t NO_ERROR{ 0 };
   static constexpr uint32_t EMPTY_ON_POP{ 1u << 0 };
   static constexpr uint32_t FULL_ON_PUSH{ 1u << 1 };
   static constexpr uint32_t INVALID_STATE{ 1u << 2 };
 
+  ///
+  /// \brief Provides a window into what the system is doing, when appropriate.
+  /// \note See above flags.
+  ///
   uint32_t get_status() const noexcept
   { 
     return err.load( std::memory_order_relaxed ); 
@@ -175,18 +200,24 @@ public:
 
 private:
 
-  shared_state* state;
+  shared_state* state;  ///< Memory for the state.
 
-  alignas( CACHE_LINE ) size_t cached_read_idx;
-  alignas( CACHE_LINE ) size_t cached_write_idx; 
+  alignas( CACHE_LINE ) size_t cached_read_idx;   ///< Mechanism so we don't have to look into the atomic as often
+  alignas( CACHE_LINE ) size_t cached_write_idx;  ///< Mechanism so we don't have to look into the atomic as often
 
-  alignas( CACHE_LINE ) std::atomic< uint32_t > err{ 0 };
+  alignas( CACHE_LINE ) std::atomic< uint32_t > err{ 0 }; ///< error state when appropriate.
 
+  ///
+  /// \brief Helper to set the flag.
+  ///
   void set_status( uint32_t code ) noexcept 
   {
     err.fetch_or( code, std::memory_order_relaxed );
   }
 
+  /// 
+  /// \brief Helper to clear the flag
+  ///
   void clear_status( uint32_t code ) noexcept
   {
     err.fetch_and( ~code, std::memory_order_relaxed );
